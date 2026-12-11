@@ -38,6 +38,9 @@ import com.oni3xe.chromekit.HudWindow
 import com.oni3xe.chromekit.LocalReduceMotion
 import com.oni3xe.chromekit.theme.CybrTheme
 import com.oni3xe.oniganic.data.BodyGroup
+import com.oni3xe.oniganic.data.Cardio
+import com.oni3xe.oniganic.data.CardioSession
+import com.oni3xe.oniganic.data.CardioType
 import com.oni3xe.oniganic.data.ExerciseEntry
 import com.oni3xe.oniganic.data.Recovery
 import com.oni3xe.oniganic.data.Recovery.HOUR_MS
@@ -47,6 +50,7 @@ import com.oni3xe.oniganic.data.SessionSet
 import com.oni3xe.oniganic.data.Stats
 import com.oni3xe.oniganic.data.Workout
 import com.oni3xe.oniganic.data.WorkoutExercise
+import com.oni3xe.oniganic.data.WeightUnit
 import com.oni3xe.oniganic.data.WorkoutFull
 import com.oni3xe.oniganic.ui.ActiveSession
 import com.oni3xe.oniganic.ui.AppData
@@ -129,9 +133,16 @@ class ScreenshotTest {
         ExerciseEntry(e.name.lowercase(), e.name, e.group, e.mainMuscle, e.secondaryMuscle, i.toLong())
     }
 
+    private val cardio = listOf(
+        CardioSession(3, "BIKE", now - 20 * HOUR_MS, 3_600, 24_500.0, 610, "Canal loop"),
+        CardioSession(2, "RUN", now - 50 * HOUR_MS, 1_725, 5_000.0, 380, ""),
+        CardioSession(1, "ROW", now - 120 * HOUR_MS, 1_500, 5_200.0, 290, "Steady state"),
+        CardioSession(4, "WALK", now - 400 * HOUR_MS, 2_700, 3_100.0, 150, ""),
+    ).sortedByDescending { it.startedAt }
+
     private val data = run {
         val sets = history.flatMap { it.sets }
-        AppData(workouts, library, history, stats = Stats.compute(history.map { it.session }, sets, now), recovery = Recovery.compute(sets, now))
+        AppData(workouts, library, history, stats = Stats.compute(history.map { it.session }, sets, now), recovery = Recovery.compute(sets, now), cardio = cardio)
     }
 
     private val session = run {
@@ -494,13 +505,109 @@ class ScreenshotTest {
         assertFalse(left)
     }
 
+    // ---- cardio ----
+
+    /** The cardio form on its own: a text field inside a dialog window never idles under Robolectric. */
+    private fun cardioForm(old: CardioSession?, actions: OniActions) = rule.setContent {
+        CompositionLocalProvider(LocalReduceMotion provides true) {
+            CybrTheme {
+                HudWindow(
+                    modifier = Modifier.padding(8.dp),
+                    backdrop = { Box(Modifier.fillMaxSize().background(CybrTheme.tokens.colors.bg)) },
+                ) {
+                    androidx.compose.foundation.layout.Column(Modifier.padding(16.dp)) {
+                        com.oni3xe.oniganic.ui.CardioLogForm(old, WeightUnit.KG, actions, today = Cardio.dayOf(now), clock = { now })
+                    }
+                }
+            }
+        }
+    }
+
+    private fun button(label: String) = rule.onNode(hasText("[ ${label.uppercase()} ]") or hasText(label.uppercase()))
+
+    private fun field(i: Int) = rule.onAllNodes(hasSetTextAction())[i]
+
+    @Test fun cardioFormShots() {
+        cardioForm(null, object : OniActions {})
+        rule.waitForIdle()
+        field(0).performTextInput("27:30")
+        field(1).performTextInput("5")
+        rule.waitForIdle()
+        rule.onNodeWithText("// AVG PACE 5:30/KM").assertExists()
+        capture("cardio-log-form.png")
+    }
+
+    @Test fun cardioFormSavesParsedValues() {
+        var saved: List<Any>? = null
+        cardioForm(null, object : OniActions {
+            override fun logCardio(type: CardioType, startedAt: Long, durationSec: Int, distanceM: Double, calories: Int, notes: String) {
+                saved = listOf(type, startedAt, durationSec, distanceM, calories, notes)
+            }
+        })
+        rule.onNodeWithText("Bike", ignoreCase = true).performClick()
+        field(0).performTextInput("1:02:03")
+        field(1).performTextInput("20,5")
+        field(2).performTextInput("640")
+        field(4).performTextInput("Canal loop")
+        button("Save").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(CardioType.BIKE, now, 3723, 20_500.0, 640, "Canal loop"), saved)
+    }
+
+    @Test fun cardioFormShowsTheErrorAndBlocksSave() {
+        var saved = false
+        cardioForm(null, object : OniActions {
+            override fun logCardio(type: CardioType, startedAt: Long, durationSec: Int, distanceM: Double, calories: Int, notes: String) { saved = true }
+        })
+        field(0).performTextInput("12:99")
+        rule.waitForIdle()
+        rule.onNodeWithText("DURATION", substring = true).assertExists()
+        button("Save").performClick()
+        rule.waitForIdle()
+        assertFalse(saved)
+    }
+
+    @Test fun cardioEditPrefillsKeepsTimeAndOffersDelete() {
+        val old = cardio.first()
+        var updated: Pair<Long, Long>? = null
+        var dialog: com.oni3xe.oniganic.ui.Dialog? = null
+        cardioForm(old, object : OniActions {
+            override fun updateCardio(id: Long, type: CardioType, startedAt: Long, durationSec: Int, distanceM: Double, calories: Int, notes: String) {
+                updated = id to startedAt
+            }
+            override fun showDialog(d: com.oni3xe.oniganic.ui.Dialog?) { dialog = d }
+        })
+        rule.onNodeWithText("Canal loop").assertExists()
+        rule.onNodeWithText("24.5").assertExists()
+        capture("cardio-edit-form.png")
+        button("Save").performClick()
+        rule.waitForIdle()
+        assertEquals(old.id to old.startedAt, updated)
+        button("Delete").performClick()
+        rule.waitForIdle()
+        assertTrue(dialog is com.oni3xe.oniganic.ui.Dialog.ConfirmDeleteCardio)
+    }
+
+    @Test fun cardioRowTapEditsLongPressDeletes() {
+        var dialog: com.oni3xe.oniganic.ui.Dialog? = null
+        content(OniUi(tab = Tab.CARDIO), object : OniActions { override fun showDialog(d: com.oni3xe.oniganic.ui.Dialog?) { dialog = d } })
+        val first = cardio.first()
+        rule.onNodeWithTag("cardio-${first.id}").performClick()
+        rule.waitForIdle()
+        assertEquals(com.oni3xe.oniganic.ui.Dialog.CardioLog(first.id), dialog)
+        rule.onNodeWithTag("cardio-${first.id}").performTouchInput { longClick() }
+        rule.waitForIdle()
+        assertTrue(dialog is com.oni3xe.oniganic.ui.Dialog.ConfirmDeleteCardio)
+        rule.onNodeWithTag("cardio-by-type").assertExists()
+    }
+
     // ---- layout standard v2 ----
 
     @Test fun mainTabsEndWithSettingsAndDockIsStartCreateMore() {
         content(OniUi(tab = Tab.HISTORY))
-        val tabs = listOf("History", "Stats", "Recovery", "Settings").map { rule.onNodeWithContentDescription(it).getBoundsInRoot() }
+        // Four page tabs: the kit measures the labels and may draw Settings as its 3-bar tab, still last.
+        val tabs = listOf("History", "Stats", "Recovery", "Cardio", "Settings").map { rule.onNodeWithContentDescription(it).getBoundsInRoot() }
         tabs.zipWithNext().forEach { (l, r) -> assertTrue("tab order", l.right <= r.left) }
-        rule.onNodeWithText("SETTINGS").assertExists()
         val start = dock("START").getBoundsInRoot()
         val create = dock("CREATE").getBoundsInRoot()
         val more = dock("MORE").getBoundsInRoot()
@@ -567,6 +674,8 @@ class ScreenshotTest {
         Shot("main-stats-heatmap", OniUi(tab = Tab.STATS, heatmapOpen = true), "REPS"),
         Shot("main-recovery", OniUi(tab = Tab.RECOVERY), "Shoulders"),
         Shot("main-recovery-open", OniUi(tab = Tab.RECOVERY, openGroups = setOf(BodyGroup.LEGS)), "Inner thighs"),
+        Shot("main-cardio", OniUi(tab = Tab.CARDIO), "Last 7 days"),
+        Shot("cardio-delete-dialog", OniUi(tab = Tab.CARDIO, dialog = com.oni3xe.oniganic.ui.Dialog.ConfirmDeleteCardio(3, "Bike")), "Delete cardio log?"),
         Shot("main-settings", OniUi(tab = Tab.SETTINGS), "THEME"),
         Shot("main-settings-app", OniUi(tab = Tab.SETTINGS), "Full recovery time") { rule.onNodeWithText("RUN SETUP").performScrollTo() },
         Shot("main-live", OniUi(tab = Tab.HISTORY, session = session), "RESUME"),

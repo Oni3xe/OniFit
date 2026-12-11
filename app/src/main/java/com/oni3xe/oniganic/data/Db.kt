@@ -208,16 +208,17 @@ interface SessionDao {
     suspend fun deleteFinished()
 }
 
-@Database(entities = [Workout::class, WorkoutExercise::class, ExerciseEntry::class, Muscle::class, Session::class, SessionSet::class], version = 2, exportSchema = true)
+@Database(entities = [Workout::class, WorkoutExercise::class, ExerciseEntry::class, Muscle::class, Session::class, SessionSet::class, CardioSession::class], version = 3, exportSchema = true)
 abstract class OniDb : RoomDatabase() {
     abstract fun workouts(): WorkoutDao
     abstract fun library(): LibraryDao
     abstract fun sessions(): SessionDao
+    abstract fun cardio(): CardioDao
 
     /** Wipe everything except the muscle seed (used by backup import). */
     suspend fun clearUserData() = withTransaction {
         val w = openHelper.writableDatabase
-        listOf("session_sets", "sessions", "workout_exercises", "workouts", "exercises").forEach { w.execSQL("DELETE FROM $it") }
+        listOf("session_sets", "sessions", "workout_exercises", "workouts", "exercises", "cardio_sessions").forEach { w.execSQL("DELETE FROM $it") }
     }
 
     companion object {
@@ -261,11 +262,21 @@ abstract class OniDb : RoomDatabase() {
             }
         }
 
+        /** 2 -> 3: adds the cardio log table; nothing else changes. */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `cardio_sessions` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `type` TEXT NOT NULL, " +
+                        "`startedAt` INTEGER NOT NULL, `durationSec` INTEGER NOT NULL, `distanceM` REAL NOT NULL, `calories` INTEGER NOT NULL, `notes` TEXT NOT NULL)",
+                )
+            }
+        }
+
         @Volatile private var instance: OniDb? = null
 
         fun get(context: Context): OniDb = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, OniDb::class.java, "oniganic.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .addCallback(seed)
                 .build().also { instance = it }
         }
