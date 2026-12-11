@@ -9,6 +9,7 @@ data class BackupData(
     val library: List<ExerciseEntry>,
     val sessions: List<SessionFull>,
     val settings: Settings,
+    val cardio: List<CardioSession> = emptyList(),
 )
 
 /** JSON backup format v1 (`{"app":"OniFit","format":1,...}`); backups from before the rename say "OniGanic" and still import. */
@@ -55,6 +56,12 @@ object Backup {
                     }))
             }
         })
+        root.put("cardio", JSONArray().apply {
+            d.cardio.forEach { c ->
+                put(JSONObject().put("type", c.type).put("startedAt", c.startedAt).put("durationSec", c.durationSec)
+                    .put("distanceM", c.distanceM).put("calories", c.calories).put("notes", c.notes))
+            }
+        })
         return root.toString(2)
     }
 
@@ -99,7 +106,16 @@ object Backup {
                 },
             )
         }
-        return BackupData(workouts, library, sessions, settings)
+        val cardio = root.optJSONArray("cardio").objects().mapNotNull { c ->
+            val dur = c.optInt("durationSec", 0)
+            if (dur !in 1..Cardio.MAX_DURATION_SEC) return@mapNotNull null
+            CardioSession(
+                type = CardioType.parse(c.optString("type")).name, startedAt = c.optLong("startedAt"), durationSec = dur,
+                distanceM = c.optDouble("distanceM", 0.0).takeIf { it.isFinite() }?.coerceIn(0.0, Cardio.MAX_DISTANCE_KM * Cardio.M_PER_KM) ?: 0.0,
+                calories = c.optInt("calories", 0).coerceIn(0, Cardio.MAX_CALORIES), notes = c.optString("notes").take(Cardio.MAX_NOTES),
+            )
+        }
+        return BackupData(workouts, library, sessions, settings, cardio)
     }
 
     /** Secondary muscle with retired names merged; cleared when it now equals the main muscle. */

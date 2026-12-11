@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -78,6 +80,8 @@ fun OniDialogs(ui: OniUi, data: AppData, a: OniActions) {
             Buttons(HudRowButton("OK", onClick = { a.showDialog(null) }))
         }
         is Dialog.EditSet -> EditSetDialog(d, ui, data, a)
+        is Dialog.CardioLog -> CardioLogDialog(d, data, a)
+        is Dialog.ConfirmDeleteCardio -> Confirm("Delete cardio log?", "\"${d.label}\" is deleted from the cardio history.", "Delete", a) { a.deleteCardio(d.id) }
     }
 }
 
@@ -115,6 +119,15 @@ private fun EditSetDialog(d: Dialog.EditSet, ui: OniUi, data: AppData, a: OniAct
             }),
             HudRowButton("Back", onClick = { a.showDialog(null) }),
         )
+    }
+}
+
+/** Log a cardio session or edit a logged one ([d] id); the form itself is [CardioLogForm]. */
+@Composable
+private fun CardioLogDialog(d: Dialog.CardioLog, data: AppData, a: OniActions) {
+    val old = d.id?.let { id -> data.cardio.firstOrNull { it.id == id } }
+    Panel(if (old == null) "Log cardio" else "Edit cardio", a, scroll = true) {
+        CardioLogForm(old, data.settings.unit, a)
     }
 }
 
@@ -181,11 +194,11 @@ private fun Confirm(title: String, text: String, ok: String, a: OniActions, onOk
 }
 
 @Composable
-private fun Panel(title: String, a: OniActions, content: @Composable () -> Unit) {
+private fun Panel(title: String, a: OniActions, scroll: Boolean = false, content: @Composable () -> Unit) {
     val t = CybrTheme.tokens
     ComposeDialog(onDismissRequest = { a.showDialog(null) }) {
         Column(
-            Modifier.fillMaxWidth().hudPanel().padding(t.spacing.l),
+            Modifier.fillMaxWidth().hudPanel().then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(t.spacing.l),
             verticalArrangement = Arrangement.spacedBy(t.spacing.m),
         ) {
             Text("// ${title.uppercase()}", style = t.type.header, color = t.colors.red)

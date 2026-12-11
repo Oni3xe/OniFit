@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.oni3xe.oniganic.data.Backup
 import com.oni3xe.oniganic.data.BodyGroup
+import com.oni3xe.oniganic.data.CardioType
 import com.oni3xe.oniganic.data.MuscleCatalog
 import com.oni3xe.oniganic.data.BackupData
 import com.oni3xe.oniganic.data.ExerciseEntry
@@ -36,11 +37,14 @@ class OniViewModel(app: Application) : AndroidViewModel(app), OniActions {
     val ui: StateFlow<OniUi> = _ui
 
     /** Ticks with the data; recovery is recomputed against the clock by the screen. */
-    val data: StateFlow<AppData> = combine(repo.workouts, repo.library, repo.history, repo.muscles, prefs.settings) { w, l, h, m, s ->
-        val sets = h.flatMap { it.sets }
-        val now = clock()
-        AppData(w, l, h, MuscleCatalog.pickerFor(s.complexity), s, Stats.compute(h.map { it.session }, sets, now), Recovery.compute(sets, now, s.fullRecoveryMs, s.complexity), loaded = true)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, AppData())
+    val data: StateFlow<AppData> = combine(
+        combine(repo.workouts, repo.library, repo.history, repo.muscles, prefs.settings) { w, l, h, m, s ->
+            val sets = h.flatMap { it.sets }
+            val now = clock()
+            AppData(w, l, h, MuscleCatalog.pickerFor(s.complexity), s, Stats.compute(h.map { it.session }, sets, now), Recovery.compute(sets, now, s.fullRecoveryMs, s.complexity), loaded = true)
+        },
+        repo.cardio,
+    ) { d, c -> d.copy(cardio = c) }.stateIn(viewModelScope, SharingStarted.Eagerly, AppData())
 
     private var pendingImport: BackupData? = null
 
@@ -129,6 +133,28 @@ class OniViewModel(app: Application) : AndroidViewModel(app), OniActions {
         viewModelScope.launch {
             repo.nukeHistory()
             _ui.update { it.copy(dialog = null, expanded = emptySet()) }
+        }
+    }
+
+    // ---- cardio ----
+    override fun logCardio(type: CardioType, startedAt: Long, durationSec: Int, distanceM: Double, calories: Int, notes: String) {
+        viewModelScope.launch {
+            repo.logCardio(type, startedAt, durationSec, distanceM, calories, notes)
+            _ui.update { it.copy(dialog = null) }
+        }
+    }
+
+    override fun updateCardio(id: Long, type: CardioType, startedAt: Long, durationSec: Int, distanceM: Double, calories: Int, notes: String) {
+        viewModelScope.launch {
+            repo.updateCardio(id, type, startedAt, durationSec, distanceM, calories, notes)
+            _ui.update { it.copy(dialog = null) }
+        }
+    }
+
+    override fun deleteCardio(id: Long) {
+        viewModelScope.launch {
+            repo.deleteCardio(id)
+            _ui.update { it.copy(dialog = null) }
         }
     }
 
@@ -245,7 +271,7 @@ class OniViewModel(app: Application) : AndroidViewModel(app), OniActions {
         viewModelScope.launch {
             val d = data.value
             val result = runCatching {
-                val text = repo.exportData(d.workouts, d.library, d.history, d.settings)
+                val text = repo.exportData(d.workouts, d.library, d.history, d.settings, d.cardio)
                 withContext(Dispatchers.IO) {
                     getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) }
                 }
