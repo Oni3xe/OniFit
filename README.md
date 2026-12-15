@@ -25,7 +25,7 @@ OniFit is part of the **Oni suite**, a set of Android apps built on [ChromeKit](
 
 ## Install
 
-APKs will be published on the [GitHub releases](https://github.com/Oni3xe/OniFit/releases) page. F-Droid and Play Store releases are planned.
+Download the latest APK from the [GitHub releases page](https://github.com/Oni3xe/OniFit/releases/latest). F-Droid and Play Store releases are planned.
 
 Runs on Android 8.0+ (minSdk 26).
 
