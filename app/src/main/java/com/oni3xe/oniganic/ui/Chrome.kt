@@ -83,4 +83,4 @@ fun OniBars() {
 
 @Composable
 fun rememberOniTheme(): ChromekitThemeState =
-    com.oni3xe.chromekit.theme.rememberChromekitThemeState(allowDebug = BuildConfig.DEBUG)
+    com.oni3xe.chromekit.theme.rememberChromekitThemeState(allowDebug = BuildConfig.DEBUG || BuildConfig.TRUST_BOX_SIGNED_LAUNCHER)

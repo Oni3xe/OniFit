@@ -10,6 +10,7 @@ class Repo(private val db: OniDb, private val clock: () -> Long = System::curren
     private val w = db.workouts()
     private val l = db.library()
     private val s = db.sessions()
+    private val c = db.cardio()
 
     val workouts: Flow<List<WorkoutFull>> = combine(w.workouts(), w.allExercises()) { ws, es ->
         val by = es.groupBy { it.workoutId }
@@ -22,6 +23,31 @@ class Repo(private val db: OniDb, private val clock: () -> Long = System::curren
     }
 
     val library: Flow<List<ExerciseEntry>> = l.exercises()
+
+    val cardio: Flow<List<CardioSession>> = c.all()
+
+    /** Logs one cardio session; values are clamped to sane ranges. Returns the saved row. */
+    suspend fun logCardio(type: CardioType, startedAt: Long, durationSec: Int, distanceM: Double, calories: Int, notes: String): CardioSession {
+        val row = clampCardio(type, startedAt, durationSec, distanceM, calories, notes)
+        return row.copy(id = c.insert(row))
+    }
+
+    private fun clampCardio(type: CardioType, startedAt: Long, durationSec: Int, distanceM: Double, calories: Int, notes: String) =
+        CardioSession(
+            type = type.name,
+            startedAt = startedAt,
+            durationSec = durationSec.coerceIn(1, Cardio.MAX_DURATION_SEC),
+            distanceM = distanceM.coerceIn(0.0, Cardio.MAX_DISTANCE_KM * Cardio.M_PER_KM),
+            calories = calories.coerceIn(0, Cardio.MAX_CALORIES),
+            notes = notes.trim().take(Cardio.MAX_NOTES),
+        )
+
+    /** Replaces the fields of an existing cardio session (same clamping as [logCardio]). */
+    suspend fun updateCardio(id: Long, type: CardioType, startedAt: Long, durationSec: Int, distanceM: Double, calories: Int, notes: String) {
+        c.update(clampCardio(type, startedAt, durationSec, distanceM, calories, notes).copy(id = id))
+    }
+
+    suspend fun deleteCardio(id: Long) = c.delete(id)
 
     val muscles: Flow<Map<BodyGroup, List<String>>> = l.muscles().map { ms ->
         val by = ms.groupBy { BodyGroup.parse(it.group) }
@@ -116,8 +142,8 @@ class Repo(private val db: OniDb, private val clock: () -> Long = System::curren
     /** Deletes all finished sessions; templates, library and settings stay. */
     suspend fun nukeHistory() = s.deleteFinished()
 
-    suspend fun exportData(workouts: List<WorkoutFull>, library: List<ExerciseEntry>, history: List<SessionFull>, settings: Settings): String =
-        Backup.toJson(BackupData(workouts, library, history, settings), clock())
+    suspend fun exportData(workouts: List<WorkoutFull>, library: List<ExerciseEntry>, history: List<SessionFull>, settings: Settings, cardio: List<CardioSession> = emptyList()): String =
+        Backup.toJson(BackupData(workouts, library, history, settings, cardio), clock())
 
     /** Replaces all user data with [d] (the muscle seed stays). */
     suspend fun importData(d: BackupData) = db.withTransaction {
@@ -128,6 +154,7 @@ class Repo(private val db: OniDb, private val clock: () -> Long = System::curren
             val id = s.insertSession(sf.session.copy(id = 0, workoutId = null))
             sf.sets.forEach { s.insertSet(it.copy(id = 0, sessionId = id)) }
         }
+        d.cardio.forEach { c.insert(it.copy(id = 0)) }
         // Backups from before the exercise names carried their muscle.
         SeedNames.renameUntouched(db.openHelper.writableDatabase)
     }

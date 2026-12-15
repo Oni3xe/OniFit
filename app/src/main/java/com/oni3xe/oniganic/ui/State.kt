@@ -1,6 +1,8 @@
 package com.oni3xe.oniganic.ui
 
 import com.oni3xe.oniganic.data.BodyGroup
+import com.oni3xe.oniganic.data.CardioSession
+import com.oni3xe.oniganic.data.CardioType
 import com.oni3xe.oniganic.data.ExerciseEntry
 import com.oni3xe.oniganic.data.GroupRecovery
 import com.oni3xe.oniganic.data.MuscleCatalog
@@ -20,11 +22,11 @@ import com.oni3xe.oniganic.data.WorkoutFull
  * accessibility name.
  */
 enum class Tab(val label: String, val short: String) {
-    HISTORY("History", "History"), STATS("Stats", "Stats"), RECOVERY("Recovery", "Recovery"), SETTINGS("Settings", "Settings");
+    HISTORY("History", "History"), STATS("Stats", "Stats"), RECOVERY("Recovery", "Recovery"), CARDIO("Cardio", "Cardio"), SETTINGS("Settings", "Settings");
 
     companion object {
         /** The page tabs, left to right (Settings is drawn by the kit after them). */
-        val pages: List<Tab> get() = listOf(HISTORY, STATS, RECOVERY)
+        val pages: List<Tab> get() = listOf(HISTORY, STATS, RECOVERY, CARDIO)
     }
 }
 
@@ -61,6 +63,10 @@ sealed interface Dialog {
     data class Message(val title: String, val text: String) : Dialog
     /** First-launch setup (also from Settings, Run setup). */
     data object Setup : Dialog
+    /** Log a new cardio session ([id] null) or edit the logged one with that id. */
+    data class CardioLog(val id: Long? = null) : Dialog
+    /** Long-press on a cardio entry. */
+    data class ConfirmDeleteCardio(val id: Long, val label: String) : Dialog
 }
 
 /** Answers of the setup popup. */
@@ -138,6 +144,7 @@ data class AppData(
     val settings: Settings = Settings(),
     val stats: StatsSummary? = null,
     val recovery: List<GroupRecovery> = emptyList(),
+    val cardio: List<CardioSession> = emptyList(),
     /** True once storage has been read (the setup popup waits for it). */
     val loaded: Boolean = false,
 )
@@ -169,6 +176,10 @@ interface OniActions {
     fun deleteWorkout(id: Long) {}
     fun deleteHistory(id: Long) {}
     fun nukeHistory() {}
+
+    fun logCardio(type: CardioType, startedAt: Long, durationSec: Int, distanceM: Double, calories: Int, notes: String) {}
+    fun updateCardio(id: Long, type: CardioType, startedAt: Long, durationSec: Int, distanceM: Double, calories: Int, notes: String) {}
+    fun deleteCardio(id: Long) {}
 
     fun startWorkout(id: Long) {}
     fun completeSet(item: Int) {}

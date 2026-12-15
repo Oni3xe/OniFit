@@ -117,6 +117,7 @@ fun MainScreen(ui: OniUi, data: AppData, now: Long, a: OniActions, theme: Chrome
                 Tab.HISTORY -> HistoryTab(data, ui.expanded, a)
                 Tab.STATS -> StatsTab(ui, data, a)
                 Tab.RECOVERY -> RecoveryTab(ui, data, now, a)
+                Tab.CARDIO -> CardioTab(data, now, a)
                 Tab.SETTINGS -> SettingsTab(data, a, theme)
             }
         }
