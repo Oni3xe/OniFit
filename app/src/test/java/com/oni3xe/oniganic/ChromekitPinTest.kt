@@ -15,11 +15,11 @@ class ChromekitPinTest {
     }
 
     @Test
-    fun submoduleIsPinnedToChromekitV152() {
+    fun submoduleIsPinnedToChromekitV160() {
         val proc = ProcessBuilder("git", "-C", File("..", "chromekit").absolutePath, "rev-parse", "HEAD").redirectErrorStream(true).start()
         val sha = proc.inputStream.bufferedReader().readText().trim()
         assertEquals(0, proc.waitFor())
-        assertEquals("e516e5edb440bca4bdfdf2f8bba55f42b5a5cc6b", sha)
+        assertEquals("8015533a83a499154ed1ea3823f2c284b672d2c4", sha)
         assertTrue(File("..", ".gitmodules").readText().contains("https://github.com/Oni3xe/ChromeKit.git"))
     }
 
